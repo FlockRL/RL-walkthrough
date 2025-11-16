@@ -1,11 +1,3 @@
-"""
-2D Drone Navigation - Gymnasium Environment Wrapper
-
-This module provides a Gymnasium-compatible environment wrapper for the
-DroneSimulator. The simulator is kept separate in drone_simulator.py for
-framework independence.
-"""
-
 import numpy as np
 import gymnasium as gym
 from gymnasium import spaces
@@ -14,42 +6,10 @@ from matplotlib.patches import Circle
 from drone_simulator import DroneSimulator
 
 class DroneNavigationEnv(gym.Env):
-    """
-    Gymnasium environment wrapper for DroneSimulator.
-
-    This class adapts the DroneSimulator to the Gymnasium API, handling:
-    - Action and observation space definitions
-    - Gymnasium reset/step signatures
-    - Reward calculation (kept separate from simulator for easy experimentation)
-    - Rendering
-
-    Observation Space:
-        - 6 safety sensors (normalized distances to holes)
-        - 2 relative goal position components (dx, dy)
-        - 1 distance to goal
-        Total: 9-dimensional continuous observation
-
-    Action Space:
-        - 2D continuous: (vx, vy) velocity commands in range [-1, 1]
-
-    Reward Function:
-        - Progress reward: +10 * distance improvement to goal
-        - Survival bonus: +0.01 per step
-        - Goal reached: +100
-        - Collision penalty: -50
-    """
-
-    metadata = {"render_modes": ["human", "rgb_array"], "render_fps": 30}
-
-    def __init__(self, render_mode=None, world_size=2.0, num_holes=2, hole_radius=0.3):
+    def __init__(self, render_mode=None, world_size=4.0, num_holes=2, hole_radius=0.3):
         """
-        Initialize the Gymnasium environment.
-
-        Args:
-            render_mode: How to render ('human' or 'rgb_array')
-            world_size: Size of the simulation world
-            num_holes: Number of holes in the environment
-            hole_radius: Radius of each hole
+        Initialize the Gymnasium environment (required by gym.Env).
+        Sets up action/observation spaces and creates the underlying simulator.
         """
         super().__init__()
 
@@ -60,7 +20,7 @@ class DroneNavigationEnv(gym.Env):
             hole_radius=hole_radius
         )
 
-        # Define action space (Gymnasium requirement)
+        # Define action space for Gymnasium
         self.action_space = spaces.Box(
             low=-1.0,
             high=1.0,
@@ -68,8 +28,11 @@ class DroneNavigationEnv(gym.Env):
             dtype=np.float32
         )
 
-        # Define observation space (Gymnasium requirement)
-        obs_dim = self.simulator.num_sensors + 2 + 1  # sensors + goal + dist
+        # Define observation space for Gymnasium
+        # Observation: 8 dimensions total
+        #   - 6 sensor readings (normalized distances to holes)
+        #   - 2 relative goal position (dx, dy)
+        obs_dim = self.simulator.num_sensors + 2  # 6 sensors + 2 relative goal = 8 total
         self.observation_space = spaces.Box(
             low=-np.inf,
             high=np.inf,
@@ -84,40 +47,27 @@ class DroneNavigationEnv(gym.Env):
 
     def _state_to_observation(self, state):
         """
-        Convert simulator state to Gymnasium observation.
-
-        Args:
-            state: State dict from simulator
-
-        Returns:
-            numpy array: Observation vector
+        Convert simulator state to Gymnasium observation (8D vector).
+        Returns: [6 normalized sensors, 2 relative goal position (dx, dy)]
         """
-        # Normalize sensor readings to [0, 1]
+        # Normalize sensor readings to [0, 1] by dividing by the max sensor range
         normalized_sensors = state['sensor_readings'] / self.simulator.sensor_range
 
-        # Relative position to goal
+        # Find relative position to goal
         relative_goal = state['goal_pos'] - state['drone_pos']
 
-        # Concatenate observation components
+        # Concatenate observation components (8 dimensions total)
         obs = np.concatenate([
-            normalized_sensors,           # 6 sensors
-            relative_goal,                # 2 relative goal position
-            [state['distance_to_goal']]   # 1 distance
+            normalized_sensors,  # 6 sensor readings (normalized distances to holes)
+            relative_goal        # 2 relative goal position (dx, dy)
         ]).astype(np.float32)
 
         return obs
 
     def reset(self, seed=None, options=None):
         """
-        Reset the environment (Gymnasium API).
-
-        Args:
-            seed: Random seed
-            options: Additional options (unused)
-
-        Returns:
-            observation: Initial observation
-            info: Info dict
+        Reset environment to initial state (required by gym.Env).
+        Returns: (observation, info)
         """
         super().reset(seed=seed)
 
@@ -131,17 +81,8 @@ class DroneNavigationEnv(gym.Env):
 
     def step(self, action):
         """
-        Execute one environment step (Gymnasium API).
-
-        Args:
-            action: Action to take
-
-        Returns:
-            observation: Next observation
-            reward: Reward for this transition
-            terminated: Whether episode ended naturally
-            truncated: Whether episode was cut off
-            info: Additional information
+        Execute one environment step (required by gym.Env).
+        Returns: (observation, reward, terminated, truncated, info)
         """
         # Execute simulator step
         result = self.simulator.step(action)
@@ -160,43 +101,32 @@ class DroneNavigationEnv(gym.Env):
 
     def _calculate_reward(self, state, info):
         """
-        Calculate reward for the current transition.
-
-        This is kept in the environment (not simulator) to allow easy experimentation
-        with different reward functions.
-
-        Args:
-            state: Current state dict from simulator
-            info: Info dict from simulator (contains previous_distance)
-
-        Returns:
-            float: Reward value
+        Helper method for step
         """
         reward = 0.0
 
         # Progress reward: positive if getting closer to goal, negative if moving away
-        current_distance = state['distance_to_goal']
+        relative_goal = state['goal_pos'] - state['drone_pos']
+        current_distance = np.linalg.norm(relative_goal)
         previous_distance = info['previous_distance']
         distance_improvement = previous_distance - current_distance
         reward += distance_improvement * 10.0
 
-        # Small survival bonus (encourages staying alive)
+        # Small survival bonus
         reward += 0.01
 
         # Bonus rewards for episode outcomes
         if info.get('success', False):
-            reward += 100.0  # Goal reached!
+            reward += 100.0  # Goal reached
         elif info.get('collision', False):
-            reward -= 50.0   # Collision penalty
+            reward -= 100.0   # Collision
 
         return reward
 
     def render(self):
         """
-        Render the environment.
-
-        Returns:
-            RGB array if render_mode is 'rgb_array', None if 'human'
+        Render the environment (required by gym.Env).
+        Returns: RGB array if render_mode="rgb_array", None if "human" or None.
         """
         if self.render_mode is None:
             return None
@@ -277,8 +207,10 @@ class DroneNavigationEnv(gym.Env):
         self.ax.legend(by_label.values(), by_label.keys(), loc='upper right')
 
         # Add info text
+        relative_goal = state['goal_pos'] - state['drone_pos']
+        distance_to_goal = np.linalg.norm(relative_goal)
         info_text = f'Step: {state["current_step"]}/{self.simulator.max_steps}\n'
-        info_text += f'Distance to goal: {state["distance_to_goal"]:.2f}'
+        info_text += f'Distance to goal: {distance_to_goal:.2f}'
         self.ax.text(0.02, 0.98, info_text, transform=self.ax.transAxes,
                     verticalalignment='top',
                     bbox=dict(boxstyle='round', facecolor='wheat', alpha=0.5))
@@ -299,7 +231,10 @@ class DroneNavigationEnv(gym.Env):
             return img[:, :, :3]
 
     def close(self):
-        """Clean up resources."""
+        """
+        Clean up rendering resources (required by gym.Env).
+        Closes matplotlib figures to prevent memory leaks.
+        """
         if self.fig is not None:
             plt.close(self.fig)
             self.fig = None

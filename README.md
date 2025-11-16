@@ -1,6 +1,6 @@
 # 🚁 RL Walkthrough: Stable Baselines3 + Gymnasium
 
-A concise, focused tutorial on reinforcement learning - perfect for a 20-minute presentation. Learn how to create custom Gymnasium environments and train agents using Stable Baselines3.
+A clean, focused tutorial on reinforcement learning - perfect for a 20-minute presentation. Learn how to create custom Gymnasium environments and train agents using Stable Baselines3.
 
 ## 📋 Overview
 
@@ -8,14 +8,14 @@ This project provides a complete walkthrough of building an RL system from scrat
 
 1. **Custom Gymnasium Environment**: A 2D drone navigation simulator with holes
 2. **Sensor System**: 6 equally-spaced sensors detecting obstacles
-3. **Continuous Control**: Train agents to control velocity in 2D space
-4. **SB3 Integration**: Full implementation using Stable Baselines3 algorithms
+3. **Continuous Control**: Train agents to control displacement in 2D space
+4. **SB3 Integration**: Full implementation using Stable Baselines3 PPO
 
 ## 🎯 The Task
 
 Train a drone to navigate to a goal position while avoiding holes in the ground.
 
-- **Agent Control**: Continuous velocity commands (vx, vy)
+- **Agent Control**: Continuous action commands (dx, dy) in [-1, 1], scaled to displacement
 - **Sensors**: 6 ray-cast sensors equally spaced around the drone
 - **Objective**: Reach the green goal while avoiding black holes
 - **Reward**: Distance reduction + survival bonus + goal reward - collision penalty
@@ -26,31 +26,22 @@ Train a drone to navigate to a goal position while avoiding holes in the ground.
 RL-walkthrough/
 ├── requirements.txt                      # Python dependencies
 ├── README.md                             # This file
-├── drone_env.py                          # Gymnasium environment
-├── train_agent.py                        # Training script with SB3
+├── .gitignore                            # Git ignore rules
+│
+├── drone_simulator.py                    # Framework-agnostic simulator
+├── drone_env.py                          # Gymnasium environment wrapper
 │
 ├── 01_environment_and_training.ipynb     # Part 1: Environment + Training
 └── 02_evaluation.ipynb                   # Part 2: Evaluation
 ```
 
-### Notebook Series (Interactive Walkthrough)
+### Key Design Decisions
 
-**Streamlined for a ~20 minute presentation:**
-
-1. **01_environment_and_training.ipynb**
-   - RL basics (states, actions, rewards)
-   - Gymnasium environment overview
-   - Observation space (sensors, velocity, goal)
-   - Action space (continuous control)
-   - Reward function design
-   - Training with Stable Baselines3 (PPO)
-   - Model saving
-
-2. **02_evaluation.ipynb**
-   - Loading trained models
-   - Visual evaluation (watching the agent)
-   - Quantitative metrics (success rate, rewards)
-   - Random vs trained comparison
+- **Notebook-First**: All training happens in interactive notebooks for teaching
+- **Separation of Concerns**: `drone_simulator.py` contains pure physics/state logic (framework-agnostic), while `drone_env.py` handles Gymnasium API and reward calculation
+- **No VecNormalize**: Removed for stability and simplicity
+- **CPU Training**: MPS disabled due to SB3 compatibility issues
+- **PPO Only**: Focused on one reliable algorithm
 
 ## 🚀 Quick Start
 
@@ -60,47 +51,15 @@ RL-walkthrough/
 # Clone or navigate to the repository
 cd RL-walkthrough
 
+# Create virtual environment (recommended)
+python -m venv venv
+source venv/bin/activate  # On Windows: venv\Scripts\activate
+
 # Install dependencies
 pip install -r requirements.txt
 ```
 
-### 2. Test the Environment
-
-```bash
-# Run the environment test (random policy)
-python drone_env.py
-```
-
-This will open a visualization window showing the drone with random movements.
-
-### 3. Train an Agent
-
-```bash
-# Train a PPO agent (default: 100,000 timesteps)
-python train_agent.py --algo ppo --timesteps 100000
-
-# Or train a SAC agent
-python train_agent.py --algo sac --timesteps 100000
-```
-
-Training will:
-- Save checkpoints every 10,000 steps to `./models/`
-- Log progress to TensorBoard in `./logs/`
-- Evaluate the agent every 5,000 steps
-
-### 4. Evaluate a Trained Agent
-
-```bash
-# Evaluate the trained PPO agent
-python train_agent.py --eval --algo ppo
-
-# Evaluate without rendering (faster)
-python train_agent.py --eval --algo ppo --no-render
-```
-
-### 5. Interactive Tutorial (Recommended!)
-
-Launch the notebook series for a focused walkthrough:
+### 2. Launch the Interactive Tutorial
 
 ```bash
 # Start with Part 1
@@ -110,85 +69,102 @@ jupyter notebook 01_environment_and_training.ipynb
 jupyter notebook
 ```
 
-The 2-part notebook series provides:
-- 🎮 Part 1: Core RL concepts, Gymnasium environment, and training with SB3
-- 📊 Part 2: Evaluation and performance analysis
+**What you'll do:**
+- 🎮 Part 1: Learn RL concepts, explore the environment, and train a PPO agent
+- 📊 Part 2: Evaluate the trained agent and analyze performance
 
 **Perfect for a 20-minute presentation!**
 
-## 📊 Monitoring Training
-
-View training progress in TensorBoard:
-
-```bash
-tensorboard --logdir ./logs
-```
-
-Then open http://localhost:6006 in your browser.
+The notebooks include everything:
+- ✅ All code to train and evaluate
+- ✅ Visualizations and explanations
+- ✅ Interactive cells you can modify
+- ✅ TensorBoard logging (optional)
 
 ## 🔍 Understanding the Code
 
-### Environment (drone_env.py)
+### Simulator (drone_simulator.py)
 
-A Gymnasium environment implementing 2D drone navigation:
+Framework-agnostic simulation logic:
 
 ```python
-class DroneNavigationEnv(gym.Env):
-    def __init__(self, ...):
-        self.action_space = spaces.Box(...)
-        self.observation_space = spaces.Box(...)
+class DroneSimulator:
+    """Pure simulation without RL dependencies"""
 
     def reset(self, seed=None):
-        # Initialize episode
-        return observation, info
+        # Initialize drone, goal, holes
+        return state
 
     def step(self, action):
-        # Execute action, update physics
-        # Calculate reward, check termination
-        return obs, reward, terminated, truncated, info
+        # Update physics, check collisions
+        return {'state': state, 'done': done, 'info': info}
 ```
 
 **Key Features**:
-- **Action Space**: 2D continuous velocity commands `[vx, vy]`
-- **Observation Space**: 9D continuous vector
-  - 6 sensor readings (hole detection)
-  - 2 relative goal position
-  - 1 distance to goal
-- **Reward Function**: Progress + survival + terminal bonuses
+- No RL framework dependencies
+- Handles physics, collisions, sensors
+- Returns state information only (no rewards)
 
-### Training (train_agent.py)
+### Environment (drone_env.py)
 
-The training script shows how to:
+Gymnasium wrapper that adds RL-specific logic:
 
-1. **Wrap the environment** for SB3:
 ```python
-env = DummyVecEnv([make_env])
-env = VecNormalize(env, norm_obs=True, norm_reward=True)
+class DroneNavigationEnv(gym.Env):
+    """Gymnasium environment wrapper"""
+
+    def reset(self, seed=None):
+        state = self.simulator.reset(seed)
+        return observation, info
+
+    def step(self, action):
+        result = self.simulator.step(action)
+        observation = self._state_to_observation(result['state'])
+        reward = self._calculate_reward(result['state'], result['info'])
+        return observation, reward, terminated, truncated, info
 ```
 
-2. **Create a PPO model**:
+**Key Features**:
+- **Action Space**: 2D continuous `[dx, dy]` in range [-1, 1], scaled to displacement [-0.3, 0.3]
+- **Observation Space**: 8D continuous vector:
+  - 6 sensor readings (normalized distances to holes)
+  - 2 relative goal position (dx, dy)
+- **Reward Function** (defined in `_calculate_reward`):
+  ```python
+  reward = (distance_improvement) * 10.0  # Progress
+  reward += 0.01                           # Survival bonus
+  reward += 100.0 if goal_reached         # Success
+  reward -= 50.0 if collision             # Penalty
+  ```
+
+### Training (in notebooks)
+
+Simple, clean training pipeline in `01_environment_and_training.ipynb`:
+
 ```python
+# 1. Create environment
+env = DummyVecEnv([make_env])
+
+# 2. Create PPO model
 model = PPO(
     policy="MlpPolicy",
     env=env,
     learning_rate=3e-4,
-    ...
+    n_steps=2048,
+    batch_size=64,
+    n_epochs=10,
+    gamma=0.99,
+    device="cpu"
 )
-```
 
-3. **Train with callbacks**:
-```python
-model.learn(
-    total_timesteps=100_000,
-    callback=[eval_callback, checkpoint_callback]
-)
-```
+# 3. Train
+model.learn(total_timesteps=100_000, progress_bar=True)
 
-4. **Save and load models**:
-```python
+# 4. Save
 model.save("./models/ppo_drone/final_model")
-model = PPO.load("./models/ppo_drone/final_model")
 ```
+
+All of this is interactive in the notebook with explanations!
 
 ## 🎓 Learning Objectives
 
@@ -200,8 +176,8 @@ After completing this walkthrough, you'll understand:
    - Designing reward functions and termination conditions
 
 2. **Stable Baselines3**
-   - Environment wrappers (Monitor, VecNormalize)
-   - Creating and training RL models (PPO)
+   - Environment wrappers (Monitor, DummyVecEnv)
+   - Creating and training PPO models
    - Model saving/loading
 
 3. **Core RL Concepts**
@@ -210,83 +186,92 @@ After completing this walkthrough, you'll understand:
    - Reward shaping
    - Policy evaluation
 
+4. **Software Architecture**
+   - Separating simulation logic from RL framework
+   - Clean environment design
+   - Proper abstraction layers
+
 ## 🔧 Customization
 
 ### Modify Environment Difficulty
 
-Edit parameters in `drone_env.py`:
+Edit parameters in environment creation:
 
 ```python
 env = DroneNavigationEnv(
-    world_size=10.0,      # Increase for larger world
-    num_holes=5,          # More holes = harder
-    hole_radius=0.5,      # Larger holes = harder
+    world_size=3.0,       # Increase for larger world (default: 2.0)
+    num_holes=4,          # More holes = harder (default: 2)
+    hole_radius=0.4,      # Larger holes = harder (default: 0.3)
 )
 ```
 
 ### Adjust Reward Function
 
-Modify the reward calculation in `step()` method:
+Modify `_calculate_reward()` in `drone_env.py`:
 
 ```python
 # Increase progress weight
 reward += distance_improvement * 20.0  # Was 10.0
 
-# Add velocity penalty (encourage slower movement)
-reward -= 0.1 * np.linalg.norm(self.drone_vel)
-```
-
-### Try Different Algorithms
-
-```bash
-# PPO (on-policy, stable)
-python train_agent.py --algo ppo
-
-# SAC (off-policy, sample-efficient)
-python train_agent.py --algo sac
+# Add displacement penalty (encourage smaller movements)
+reward -= 0.1 * np.linalg.norm(displacement)
 ```
 
 ### Hyperparameter Tuning
 
-Edit hyperparameters in `train_agent.py`:
+Edit hyperparameters in the notebook's PPO cell:
 
 ```python
 model = PPO(
     learning_rate=3e-4,   # Try 1e-4 or 1e-3
     n_steps=2048,         # Try 1024 or 4096
     batch_size=64,        # Try 128 or 256
-    gamma=0.99,           # Discount factor
-    ...
+    gamma=0.99,           # Discount factor (0.95-0.99)
+    ent_coef=0.01,        # Exploration bonus (0.0-0.1)
 )
 ```
 
+Simply modify the values in the notebook cell and re-run!
+
 ## 📈 Expected Results
 
-After 100,000 training steps, you should see:
+After 100,000 training steps (~15 mins), you should see:
 
 - **Success Rate**: 60-80% (reaching goal without collision)
-- **Average Reward**: 50-100 per episode
-- **Episode Length**: 100-200 steps
+- **Average Episode Reward**: 50-100
+- **Average Episode Length**: 100-200 steps
 
 Training for longer (200k-500k steps) will improve performance further.
 
 ## 🐛 Troubleshooting
 
 ### Training is slow
-- Reduce `total_timesteps`
-- Use `--no-render` during evaluation
-- Train on a machine with more CPU cores
+- This is normal on CPU (MPS disabled for stability)
+- Reduce `--timesteps` for testing
+- Expected: ~5-10 it/s on modern CPU
 
 ### Agent isn't learning
 - Increase training timesteps (try 200k-500k)
-- Adjust reward function weights
-- Try different hyperparameters
-- Check TensorBoard logs for issues
+- Check TensorBoard logs for learning curves
+- Verify environment rewards are reasonable
+
+### "Infinite loop" or hanging during training
+- **Fixed!** The codebase includes a fix for infinite loops during environment reset
+- If you still experience issues, please report them
 
 ### Visualization not showing
-- Make sure you have a display available
-- Use `render_mode=None` for headless training
+- Make sure you're not in headless mode
+- Use `render_mode="human"` for visualization
 - Check matplotlib backend settings
+
+## 🔄 Recent Improvements
+
+- ✅ Fixed infinite loop bug in environment reset
+- ✅ Moved reward calculation from simulator to environment
+- ✅ Removed VecNormalize for stability
+- ✅ Disabled MPS (Apple Silicon) due to SB3 compatibility
+- ✅ Removed SAC - focused on PPO only
+- ✅ Cleaned up codebase structure
 
 ## 📚 Additional Resources
 
@@ -294,14 +279,6 @@ Training for longer (200k-500k steps) will improve performance further.
 - [Stable Baselines3 Documentation](https://stable-baselines3.readthedocs.io/)
 - [Spinning Up in Deep RL](https://spinningup.openai.com/)
 - [Reinforcement Learning: An Introduction (Sutton & Barto)](http://incompleteideas.net/book/the-book.html)
-
-## 🤝 Contributing
-
-Feel free to:
-- Add more complex environments
-- Implement additional RL algorithms
-- Improve documentation
-- Add visualization features
 
 ## 📝 License
 
@@ -315,4 +292,4 @@ This project is for educational purposes. Feel free to use and modify as needed.
 
 ---
 
-Happy Learning! 🚀
+**Happy Learning!** 🚀

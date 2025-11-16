@@ -1,42 +1,8 @@
-"""
-2D Drone Navigation Simulator
-
-Core simulation logic for drone navigation with obstacle avoidance.
-This module is framework-agnostic and can be used independently or with
-various RL frameworks (Gymnasium, custom, etc.).
-"""
 
 import numpy as np
 
-
 class DroneSimulator:
-    """
-    Core 2D drone navigation simulator.
-
-    This class handles all simulation logic without any RL framework dependencies.
-    It can be used standalone or wrapped by various RL frameworks.
-
-    The simulator manages:
-    - Drone physics (position, velocity)
-    - Environment obstacles (holes)
-    - Goal position
-    - Collision detection
-    - Sensor readings
-    - Episode termination conditions
-
-    Note: Reward calculation is NOT handled here - it's the responsibility of
-    the RL environment wrapper to maintain framework independence.
-    """
-
-    def __init__(self, world_size=2.0, num_holes=2, hole_radius=0.3):
-        """
-        Initialize the drone simulator.
-
-        Args:
-            world_size: Size of the square world (world_size x world_size)
-            num_holes: Number of holes to place in the environment
-            hole_radius: Radius of each hole
-        """
+    def __init__(self, world_size=4.0, num_holes=2, hole_radius=0.3):
         # Environment parameters
         self.world_size = world_size
         self.num_holes = num_holes
@@ -48,8 +14,8 @@ class DroneSimulator:
         self.min_displacement = self.drone_radius * 1.5  # 1.5r = 0.15
         self.max_displacement = self.drone_radius * 3.0  # 3r = 0.3
 
-        # Sensor configuration
-        self.num_sensors = 6
+        # Sensor configuration (6 sensors equally spaced around drone)
+        self.num_sensors = 6  # 6 sensors provide 360° coverage
         self.sensor_range = self.drone_radius * 3.0  # 3r = 0.3
 
         # Goal tolerance
@@ -67,24 +33,9 @@ class DroneSimulator:
         self.np_random = None
 
     def seed(self, seed=None):
-        """
-        Set random seed for reproducibility.
-
-        Args:
-            seed: Random seed value
-        """
         self.np_random = np.random.RandomState(seed)
 
     def reset(self, seed=None):
-        """
-        Reset the simulator to initial state.
-
-        Args:
-            seed: Random seed for this episode
-
-        Returns:
-            dict: Initial state information
-        """
         # Set random seed
         if seed is not None:
             self.seed(seed)
@@ -280,10 +231,10 @@ class DroneSimulator:
 
     def _get_sensor_readings(self):
         """
-        Get readings from sensors around the drone.
+        Get readings from 6 sensors equally spaced around the drone.
 
         Returns:
-            numpy array: Sensor readings (distances to nearest holes)
+            numpy array: 6 sensor readings (distances to nearest holes)
         """
         sensor_readings = np.zeros(self.num_sensors)
         angles = np.linspace(0, 2 * np.pi, self.num_sensors, endpoint=False)
