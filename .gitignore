@@ -1,0 +1,6 @@
+*.zip
+*.pkl
+venv/
+__pycache__/
+logs/
+.matplotlib/
