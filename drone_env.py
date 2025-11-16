@@ -6,7 +6,13 @@ from matplotlib.patches import Circle
 from drone_simulator import DroneSimulator
 
 class DroneNavigationEnv(gym.Env):
-    def __init__(self, render_mode=None, world_size=4.0, num_holes=2, hole_radius=0.3):
+    # Reward function constants
+    PROGRESS_REWARD_WEIGHT = 10.0
+    SURVIVAL_BONUS = 0.01
+    GOAL_REWARD = 100.0
+    COLLISION_PENALTY = -100.0
+
+    def __init__(self, render_mode=None, world_size=4.0, num_holes=2, hole_radius=0.3, max_steps=25):
         """
         Initialize the Gymnasium environment (required by gym.Env).
         Sets up action/observation spaces and creates the underlying simulator.
@@ -17,7 +23,8 @@ class DroneNavigationEnv(gym.Env):
         self.simulator = DroneSimulator(
             world_size=world_size,
             num_holes=num_holes,
-            hole_radius=hole_radius
+            hole_radius=hole_radius,
+            max_steps=max_steps
         )
 
         # Define action space for Gymnasium
@@ -101,25 +108,24 @@ class DroneNavigationEnv(gym.Env):
 
     def _calculate_reward(self, state, info):
         """
-        Helper method for step
+        Calculate reward for the current step
         """
         reward = 0.0
 
         # Progress reward: positive if getting closer to goal, negative if moving away
-        relative_goal = state['goal_pos'] - state['drone_pos']
-        current_distance = np.linalg.norm(relative_goal)
+        current_distance = state['distance_to_goal']  # Already calculated in simulator
         previous_distance = info['previous_distance']
         distance_improvement = previous_distance - current_distance
-        reward += distance_improvement * 10.0
+        reward += distance_improvement * self.PROGRESS_REWARD_WEIGHT
 
         # Small survival bonus
-        reward += 0.01
+        reward += self.SURVIVAL_BONUS
 
         # Bonus rewards for episode outcomes
         if info.get('success', False):
-            reward += 100.0  # Goal reached
+            reward += self.GOAL_REWARD
         elif info.get('collision', False):
-            reward -= 100.0   # Collision
+            reward += self.COLLISION_PENALTY
 
         return reward
 
@@ -165,22 +171,10 @@ class DroneNavigationEnv(gym.Env):
                      color='green', alpha=0.5, label='Goal')
         self.ax.add_patch(goal)
 
-        # Draw drone (semi-transparent to see velocity arrow)
+        # Draw drone
         drone = Circle(state['drone_pos'], self.simulator.drone_radius,
-                      color='blue', alpha=0.3, label='Drone')
+                      color='blue', alpha=0.5, label='Drone')
         self.ax.add_patch(drone)
-
-        # Draw displacement vector - shows where drone will be next step
-        if np.linalg.norm(state['drone_vel']) > 0:
-            # drone_vel now stores displacement directly (not velocity!)
-            displacement = state['drone_vel']
-
-            self.ax.arrow(
-                state['drone_pos'][0], state['drone_pos'][1],
-                displacement[0], displacement[1],
-                head_width=0.06, head_length=0.04, fc='blue', ec='blue',
-                alpha=0.8, linewidth=1.5, label='Next Position'
-            )
 
         # Draw sensor rays
         angles = np.linspace(0, 2 * np.pi, self.simulator.num_sensors, endpoint=False)
@@ -207,8 +201,7 @@ class DroneNavigationEnv(gym.Env):
         self.ax.legend(by_label.values(), by_label.keys(), loc='upper right')
 
         # Add info text
-        relative_goal = state['goal_pos'] - state['drone_pos']
-        distance_to_goal = np.linalg.norm(relative_goal)
+        distance_to_goal = state['distance_to_goal']  # Already calculated in simulator
         info_text = f'Step: {state["current_step"]}/{self.simulator.max_steps}\n'
         info_text += f'Distance to goal: {distance_to_goal:.2f}'
         self.ax.text(0.02, 0.98, info_text, transform=self.ax.transAxes,
